@@ -1,0 +1,129 @@
+#include <iostream>
+#include <type_traits>
+#include <stdexcept>
+#include <cmath>
+#include <typeinfo>   // std::bad_typeid
+#include <initializer_list>
+
+template <typename T>
+class Array {
+private:
+    T* data_ = nullptr;
+    std::size_t size_ = 0;
+
+public:
+    Array() = default;
+
+    explicit Array(std::size_t n) : data_(n ? new T[n]{} : nullptr), size_(n) {}
+
+    Array(std::initializer_list<T> init) : Array(init.size()) {
+        std::size_t i = 0;
+        for (const auto& v : init) data_[i++] = v;
+    }
+
+    Array(const Array& other) : Array(other.size_) {
+        for (std::size_t i = 0; i < size_; ++i) data_[i] = other.data_[i];
+    }
+
+    Array& operator=(const Array& other) {
+        if (this == &other) return *this;
+        Array tmp(other);
+        swap(tmp);
+        return *this;
+    }
+
+    ~Array() { delete[] data_; }
+
+    void swap(Array& other) noexcept {
+        std::swap(data_, other.data_);
+        std::swap(size_, other.size_);
+    }
+
+    std::size_t size() const noexcept { return size_; }
+
+    T& operator[](std::size_t i) {
+        if (i >= size_) throw std::out_of_range("Index out of range");
+        return data_[i];
+    }
+
+    const T& operator[](std::size_t i) const {
+        if (i >= size_) throw std::out_of_range("Index out of range");
+        return data_[i];
+    }
+
+    // Обычный сеттер: без проверки диапазона (для любых типов)
+    void set(std::size_t index, const T& value) {
+        if (index >= size_) throw std::out_of_range("Index out of range");
+        data_[index] = value;
+    }
+
+    // Отдельный сеттер С ПРОВЕРКОЙ — только для числовых типов
+    // Проверка: значение должно быть в диапазоне [-100; 100]
+    template <typename U = T>
+    std::enable_if_t<std::is_arithmetic_v<U>, void>
+    setChecked(std::size_t index, U value) {
+        if (index >= size_) throw std::out_of_range("Index out of range");
+        if (value < static_cast<U>(-100) || value > static_cast<U>(100))
+            throw std::invalid_argument("Value must be in range [-100, 100]");
+        data_[index] = value;
+    }
+
+    // Евклидово расстояние между массивами:
+    // - только для числовых типов, иначе std::bad_typeid
+    // - размеры должны совпадать, иначе std::invalid_argument
+    double distanceTo(const Array& other) const {
+        if (size_ != other.size_) {
+            throw std::invalid_argument("Arrays must have the same size");
+        }
+        if constexpr (!std::is_arithmetic_v<T>) {
+            throw std::bad_typeid();
+        } else {
+            long double sum = 0.0L;
+            for (std::size_t i = 0; i < size_; ++i) {
+                long double diff =
+                    static_cast<long double>(data_[i]) - static_cast<long double>(other.data_[i]);
+                sum += diff * diff;
+            }
+            return std::sqrt(static_cast<double>(sum));
+        }
+    }
+
+    // operator<<
+    friend std::ostream& operator<<(std::ostream& os, const Array& arr) {
+        os << "[ ";
+        for (std::size_t i = 0; i < arr.size_; ++i) {
+            os << arr.data_[i];
+            if (i + 1 < arr.size_) os << ", ";
+        }
+        os << " ]";
+        return os;
+    }
+};
+
+// ===== Пример использования =====
+int main() {
+    try {
+        Array<int> a{10, 20, 30};
+        Array<int> b{13, 18, 27};
+
+        std::cout << "a = " << a << "\n";
+        std::cout << "b = " << b << "\n";
+
+        std::cout << "distance(a,b) = " << a.distanceTo(b) << "\n";
+
+        a.setChecked(1, 99);       // ок
+        // a.setChecked(1, 500);   // invalid_argument
+
+        std::cout << "a after setChecked = " << a << "\n";
+
+        Array<std::string> s{"hi", "bye"};
+        Array<std::string> t{"aa", "bb"};
+        // s.distanceTo(t); // bad_typeid
+
+    } catch (const std::bad_typeid& e) {
+        std::cout << "Type error: distance is only for numeric arrays\n";
+    } catch (const std::exception& e) {
+        std::cout << "Error: " << e.what() << "\n";
+    }
+    return 0;
+}
